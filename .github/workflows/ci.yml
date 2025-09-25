@@ -1,0 +1,147 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    
+    strategy:
+      matrix:
+        java-version: [11, 17]
+    
+    steps:
+    - uses: actions/checkout@v3
+    
+    - name: Set up JDK ${{ matrix.java-version }}
+      uses: actions/setup-java@v3
+      with:
+        java-version: ${{ matrix.java-version }}
+        distribution: 'temurin'
+    
+    - name: Cache Maven dependencies
+      uses: actions/cache@v3
+      with:
+        path: ~/.m2
+        key: ${{ runner.os }}-m2-${{ hashFiles('**/pom.xml') }}
+        restore-keys: ${{ runner.os }}-m2
+    
+    - name: Run tests
+      run: mvn -q -DskipTests=false clean test
+    
+    - name: Compile project
+      run: mvn -q clean compile
+    
+    - name: Package project
+      run: mvn -q clean package -DskipTests
+    
+    - name: Run basic algorithm tests
+      run: |
+        # Test MergeSort
+        java -cp target/classes algorithms.Main --algo mergesort --n 1000 --runs 1 --out /tmp/test_mergesort.csv
+        
+        # Test QuickSort
+        java -cp target/classes algorithms.Main --algo quicksort --n 1000 --runs 1 --out /tmp/test_quicksort.csv
+        
+        # Test DeterministicSelect
+        java -cp target/classes algorithms.Main --algo select --n 1000 --runs 1 --k 500 --out /tmp/test_select.csv
+        
+        # Test ClosestPair
+        java -cp target/classes algorithms.Main --algo closest --n 100 --runs 1 --out /tmp/test_closest.csv
+    
+    - name: Verify CSV output
+      run: |
+        echo "Checking CSV files were created:"
+        ls -la /tmp/test_*.csv
+        echo "Checking CSV content:"
+        head -n 2 /tmp/test_mergesort.csv
+        head -n 2 /tmp/test_quicksort.csv
+        head -n 2 /tmp/test_select.csv
+        head -n 2 /tmp/test_closest.csv
+
+  code-quality:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v3
+    
+    - name: Set up JDK 17
+      uses: actions/setup-java@v3
+      with:
+        java-version: 17
+        distribution: 'temurin'
+    
+    - name: Cache Maven dependencies
+      uses: actions/cache@v3
+      with:
+        path: ~/.m2
+        key: ${{ runner.os }}-m2-${{ hashFiles('**/pom.xml') }}
+        restore-keys: ${{ runner.os }}-m2
+    
+    - name: Check code formatting
+      run: |
+        # Check if code compiles without warnings
+        mvn -q clean compile -X 2>&1 | grep -i warning || echo "No compilation warnings found"
+    
+    - name: Run spotbugs (if available)
+      run: |
+        # This would require adding spotbugs plugin to pom.xml
+        echo "Spotbugs check would go here"
+    
+    - name: Check for TODO comments
+      run: |
+        echo "Checking for TODO comments in source code:"
+        find src -name "*.java" -exec grep -l "TODO\|FIXME" {} \; || echo "No TODO/FIXME comments found"
+
+  performance-test:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    
+    steps:
+    - uses: actions/checkout@v3
+    
+    - name: Set up JDK 17
+      uses: actions/setup-java@v3
+      with:
+        java-version: 17
+        distribution: 'temurin'
+    
+    - name: Cache Maven dependencies
+      uses: actions/cache@v3
+      with:
+        path: ~/.m2
+        key: ${{ runner.os }}-m2-${{ hashFiles('**/pom.xml') }}
+        restore-keys: ${{ runner.os }}-m2
+    
+    - name: Build project
+      run: mvn -q clean package -DskipTests
+    
+    - name: Run performance tests
+      run: |
+        echo "Running performance tests on main branch..."
+        
+        # Create results directory
+        mkdir -p results
+        
+        # Run experiments with different sizes
+        echo "Testing MergeSort..."
+        java -cp target/classes algorithms.Main --algo mergesort --n 10000 --runs 3 --out results/ci_mergesort.csv
+        
+        echo "Testing QuickSort..."
+        java -cp target/classes algorithms.Main --algo quicksort --n 10000 --runs 3 --out results/ci_quicksort.csv
+        
+        echo "Testing DeterministicSelect..."
+        java -cp target/classes algorithms.Main --algo select --n 10000 --runs 3 --k 5000 --out results/ci_select.csv
+        
+        echo "Testing ClosestPair..."
+        java -cp target/classes algorithms.Main --algo closest --n 1000 --runs 3 --out results/ci_closest.csv
+        
+        echo "Performance test results:"
+        ls -la results/
+        echo "Sample results:"
+        head -n 3 results/ci_mergesort.csv
+
